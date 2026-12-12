@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#D9480F">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>html{padding-top:env(safe-area-inset-top,0px)}body{margin:0}</style>
+</head>
+<body>
+<title>Dauda run tracker</title>
+<meta name="claude:search" content="A phone-friendly running tracker. Start, pause and finish a run to see time, distance, pace and a live route drawn on a lane-lined map, with a voice cue every kilometre. Saves a run history and shows weekly distance, a monthly goal, best pace and streak. Includes a demo run that simulates GPS. Similar to Strava or Nike Run Club.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: one phone-width column, three tabs (Run, History, Stats) on a bottom bar. Lane lines on the map card are the one motif. */
+:root{
+  --bg:#F2F4F2; --surface:#FFFFFF; --ink:#14201C; --muted:#5B6B65; --line:#D6DDD9;
+  --track:#E7ECE9; --accent:#D9480F; --accent-ink:#FFFFFF; --accent-soft:#FBE6DC; --good:#1B7F4B;
+  --font-d:'Space Grotesk',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --font-b:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0F1513; --surface:#18211E; --ink:#E9EFEC; --muted:#93A39C; --line:#2A3631;
+    --track:#212B27; --accent:#FF7A45; --accent-ink:#1A0D06; --accent-soft:#3A2218; --good:#4CC38A;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0F1513; --surface:#18211E; --ink:#E9EFEC; --muted:#93A39C; --line:#2A3631;
+  --track:#212B27; --accent:#FF7A45; --accent-ink:#1A0D06; --accent-soft:#3A2218; --good:#4CC38A;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{
+  background:var(--bg); color:var(--ink); font:15px/1.45 var(--font-b);
+  padding-block:16px calc(84px + env(safe-area-inset-bottom, 0px));
+  padding-left:max(16px, env(safe-area-inset-left, 0px));
+  padding-right:max(16px, env(safe-area-inset-right, 0px));
+}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.app{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:18px;min-width:0}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font:700 26px/1 var(--font-d);letter-spacing:-.02em;margin:0}
+.sub{margin:4px 0 0;color:var(--muted);font-size:13px}
+.chip-btn{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:500}
+.chip-btn[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+section{display:flex;flex-direction:column;gap:16px;min-width:0}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:12px;padding:3px;background:var(--surface);gap:3px}
+.seg button{border:0;background:transparent;border-radius:9px;padding:9px;font-weight:500;font-size:14px;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.seg[data-locked="true"]{opacity:.5;pointer-events:none}
+.map{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background-color:var(--track);
+  background-image:repeating-linear-gradient(to bottom,transparent 0 31px,var(--line) 31px 32px)}
+.map svg{display:block;width:100%;height:auto;aspect-ratio:8/5}
+.map-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px;text-align:center;padding:16px}
+.route{fill:none;stroke:var(--accent);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.dot{fill:var(--accent);stroke:var(--surface);stroke-width:3}
+.dot-start{fill:var(--ink);stroke:var(--surface);stroke-width:2}
+.note{margin:-6px 0 0;color:var(--muted);font-size:13px;min-height:1.4em}
+.time{font:600 68px/1 var(--font-d);letter-spacing:-.03em;font-variant-numeric:tabular-nums;text-align:center}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}
+.metrics b{display:block;font:600 26px/1.1 var(--font-d);font-variant-numeric:tabular-nums}
+.lbl{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-top:4px}
+.split{margin:0;text-align:center;color:var(--muted);font-size:13px;min-height:1.4em;font-variant-numeric:tabular-nums}
+.controls{display:flex;gap:10px}
+.btn{flex:1;min-height:60px;border-radius:999px;border:1.5px solid var(--ink);background:var(--surface);font:600 17px var(--font-d)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.banner{margin:0;padding:10px 12px;border-radius:10px;background:var(--accent-soft);font-size:13px}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.run{display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px;align-items:center;border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:10px}
+.run svg{display:block;width:110px;height:72px;border-radius:8px;background-color:var(--track)}
+.run .when{font-size:12px;color:var(--muted)}
+.run .km{font:600 24px/1.2 var(--font-d);font-variant-numeric:tabular-nums}
+.run .meta{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.run .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tag{font-size:11px;letter-spacing:.06em;text-transform:uppercase;border:1px solid var(--line);color:var(--muted);border-radius:6px;padding:1px 6px}
+.del{border:0;background:none;color:var(--muted);font-size:12px;padding:4px 0;text-decoration:underline}
+.empty{color:var(--muted);text-align:center;padding:24px 0}
+h2{font:600 16px/1.2 var(--font-d);margin:0}
+.goal{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.goal .big{font:600 30px/1 var(--font-d);font-variant-numeric:tabular-nums}
+.goal .big small{font-size:16px;color:var(--muted);font-weight:500}
+.bar{height:10px;border-radius:999px;background:var(--track);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:999px}
+.goal label{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:8px}
+.goal input{width:84px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:6px 8px;font:inherit}
+.chart{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:14px 10px 8px}
+.chart h2{padding-left:4px;margin-bottom:6px}
+.chart svg{display:block;width:100%;height:auto}
+.chart text{fill:var(--muted);font:11px var(--font-b)}
+.chart .val{fill:var(--ink);font:600 11px var(--font-d)}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:12px 14px}
+.tile b{display:block;font:600 24px/1.15 var(--font-d);font-variant-numeric:tabular-nums}
+.tile small{font-size:12px;color:var(--muted)}
+.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);
+  padding:0 max(16px, env(safe-area-inset-left, 0px)) env(safe-area-inset-bottom, 0px) max(16px, env(safe-area-inset-right, 0px))}
+.tabs div{max-width:520px;margin:0 auto;display:grid;grid-template-columns:repeat(3,1fr)}
+.tabs button{border:0;background:none;padding:16px 0 14px;font-weight:600;font-size:14px;color:var(--muted);border-top:3px solid transparent;margin-top:-1px}
+.tabs button[aria-current="page"]{color:var(--ink);border-top-color:var(--accent)}
+@media (max-width:380px){.time{font-size:56px}.metrics b{font-size:22px}.run{grid-template-columns:92px minmax(0,1fr)}.run svg{width:92px}}
+</style>
+
+<div class="app">
+  <header class="top">
+    <div><h1>Dauda</h1><p class="sub">Run tracker</p></div>
+    <button id="voiceBtn" class="chip-btn" aria-pressed="true">Voice cues on</button>
+  </header>
+
+  <main>
+    <section id="view-run">
+      <div class="seg" id="modeSeg" role="group" aria-label="Tracking mode">
+        <button data-mode="gps" aria-pressed="true">Live GPS</button>
+        <button data-mode="demo" aria-pressed="false">Demo run</button>
+      </div>
+      <div class="map">
+        <svg viewBox="0 0 320 200" role="img" aria-label="Route of the current run">
+          <path id="livePath" class="route" d=""/>
+          <circle id="liveStart" class="dot-start" r="5" cx="-20" cy="-20"/>
+          <circle id="liveDot" class="dot" r="7" cx="-20" cy="-20"/>
+        </svg>
+        <div class="map-empty" id="mapEmpty">Your route draws here once you start.</div>
+      </div>
+      <p class="note" id="note" aria-live="polite"></p>
+      <div class="time" id="tTime">00:00</div>
+      <div class="metrics">
+        <div><b id="tDist">0.00</b><span class="lbl">km</span></div>
+        <div><b id="tAvg">--:--</b><span class="lbl">avg pace /km</span></div>
+        <div><b id="tNow">--:--</b><span class="lbl">now /km</span></div>
+      </div>
+      <p class="split" id="splitLine"></p>
+      <div class="controls" id="controls"></div>
+    </section>
+
+    <section id="view-history" hidden>
+      <h2>Your runs</h2>
+      <p class="banner" id="sampleBanner">These are sample runs so you can see how the app looks. They disappear when you save your first run.</p>
+      <ul class="list" id="histList"></ul>
+    </section>
+
+    <section id="view-stats" hidden>
+      <h2>Progress</h2>
+      <p class="banner" id="sampleBanner2">Showing sample runs. Your own numbers replace them after your first saved run.</p>
+      <div class="goal">
+        <h2>This month</h2>
+        <div class="big"><span id="goalDone">0</span> <small>/ <span id="goalTarget">40</span> km</small></div>
+        <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="goalBar"><i id="goalFill" style="width:0%"></i></div>
+        <label for="goalInput">Monthly goal (km) <input id="goalInput" type="number" min="1" max="1000" step="1" inputmode="numeric"></label>
+      </div>
+      <div class="chart"><h2>Last 7 days</h2><svg id="weekChart" viewBox="0 0 320 160" role="img" aria-label="Kilometres run per day over the last 7 days"></svg></div>
+      <div class="tiles" id="tiles"></div>
+    </section>
+  </main>
+</div>
+
+<nav class="tabs" aria-label="Sections">
+  <div>
+    <button data-tab="run" aria-current="page">Run</button>
+    <button data-tab="history">History</button>
+    <button data-tab="stats">Stats</button>
+  </div>
+</nav>
+
+<script>
+(function(){
+'use strict';
+const DEMO=20; // demo run speed-up
+const $=s=>document.querySelector(s);
+const pad=n=>String(n).padStart(2,'0');
+function load(k,def){try{const v=localStorage.getItem(k);return v?JSON.parse(v):def}catch(e){return def}}
+function store(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+let runs=load('dauda.runs.v1',[]);
+if(!Array.isArray(runs))runs=[];
+let goal=Number(load('dauda.goal.v1',40))||40;
+let voiceOn=load('dauda.voice.v1',true)!==false;
+let mode='gps';
+let rec=null;
+let wl=null;
+
+/* ---------- formatting ---------- */
+function fmtTime(s){s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h?h+':'+pad(m)+':'+pad(x):pad(m)+':'+pad(x)}
+function fmtPace(spk){if(!spk||!isFinite(spk)||spk>3599)return'--:--';let m=Math.floor(spk/60),s=Math.round(spk%60);if(s===60){m++;s=0}return m+':'+pad(s)}
+function spoken(s){const m=Math.floor(s/60),x=Math.round(s%60);const a=m?m+(m===1?' minute':' minutes'):'';const b=x+(x===1?' second':' seconds');return a?a+' '+b:b}
+function km2(m){return (m/1000).toFixed(2)}
+
+/* ---------- route drawing ---------- */
+function project(pts,w,h,padPx,minExt){
+  if(!pts||pts.length<2)return null;
+  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+  for(const p of pts){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<y0)y0=p[1];if(p[1]>y1)y1=p[1]}
+  const rx=Math.max(x1-x0,minExt),ry=Math.max(y1-y0,minExt);
+  const s=Math.min((w-2*padPx)/rx,(h-2*padPx)/ry);
+  const ox=(w-(x1-x0)*s)/2,oy=(h-(y1-y0)*s)/2;
+  const map=p=>[ox+(p[0]-x0)*s,h-(oy+(p[1]-y0)*s)];
+  let d='';
+  pts.forEach((p,i)=>{const q=map(p);d+=(i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)});
+  return {d:d,start:map(pts[0]),end:map(pts[pts.length-1])};
+}
+
+/* ---------- sample runs (shown only until the first real run is saved) ---------- */
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function fakeRoute(distM,seed){
+  const r=rng(seed);const pts=[[0,0]];let x=0,y=0,h=r()*6.28;const step=25,n=Math.round(distM/step);
+  const turn=(r()-.5)*.05+.035;
+  for(let i=0;i<n;i++){h+=turn+(r()-.5)*.12;x+=Math.cos(h)*step;y+=Math.sin(h)*step;pts.push([x,y])}
+  return pts;
+}
+function makeSamples(){
+  const offs=[1,2,4,5,7,9,11,13,16,18,20,23];
+  const kms=[5.2,3.1,6.4,4.0,8.1,5.0,3.5,5.6,10.2,4.4,5.1,6.0];
+  const pace=[338,355,331,362,347,340,372,335,352,366,344,339];
+  return offs.map((o,i)=>{
+    const d=new Date();d.setDate(d.getDate()-o);d.setHours(6,15,0,0);
+    const dist=kms[i]*1000;
+    return {id:'s'+i,date:d.toISOString(),dist:dist,dur:Math.round(kms[i]*pace[i]),pts:fakeRoute(dist,i+7),sample:true};
+  });
+}
+const samples=makeSamples();
+function allRuns(){return runs.length?runs:samples}
+
+/* ---------- voice ---------- */
+function say(t){
+  if(!voiceOn)return;
+  try{const u=new SpeechSynthesisUtterance(t);u.lang='en-IN';window.speechSynthesis.cancel();window.speechSynthesis.speak(u)}catch(e){}
+}
+function syncVoice(){const b=$('#voiceBtn');b.setAttribute('aria-pressed',String(voiceOn));b.textContent=voiceOn?'Voice cues on':'Voice cues off'}
+$('#voiceBtn').addEventListener('click',()=>{voiceOn=!voiceOn;store('dauda.voice.v1',voiceOn);syncVoice();if(voiceOn)say('Voice cues on')});
+
+/* ---------- wake lock ---------- */
+async function lock(){try{wl=await navigator.wakeLock.request('screen')}catch(e){}}
+function unlock(){try{if(wl)wl.release()}catch(e){}wl=null}
+
+/* ---------- recording ---------- */
+function setNote(t){$('#note').textContent=t||''}
+function syncMode(){
+  document.querySelectorAll('#modeSeg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
+  $('#modeSeg').dataset.locked=String(!!rec);
+  if(!rec)setNote(mode==='gps'?"Uses your phone's location. Keep the screen on while you run.":'Simulated run at '+DEMO+'x speed, so you can try every screen.');
+}
+document.getElementById('modeSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||rec)return;mode=b.dataset.mode;syncMode()});
+
+function renderControls(){
+  const c=$('#controls');
+  if(!rec){c.innerHTML='<button class="btn primary" data-act="start">Start run</button>';return}
+  if(rec.state==='run')c.innerHTML='<button class="btn" data-act="pause">Pause</button><button class="btn" data-act="finish">Finish</button>';
+  else if(rec.state==='pause')c.innerHTML='<button class="btn primary" data-act="resume">Resume</button><button class="btn" data-act="finish">Finish</button>';
+  else c.innerHTML='<button class="btn primary" data-act="save">Save run</button><button class="btn" data-act="discard">Discard</button>';
+}
+$('#controls').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const a=b.dataset.act;
+  if(a==='start')start();
+  else if(a==='pause'){rec.state='pause';setNote('Paused');renderControls()}
+  else if(a==='resume'){rec.last=performance.now();rec.skipNext=true;rec.state='run';setNote('');renderControls()}
+  else if(a==='finish')finish();
+  else if(a==='save')saveRun();
+  else if(a==='discard'){rec=null;resetView();setNote('Run discarded.')}
+});
+
+function start(){
+  say('Run started');
+  if(mode==='demo'){begin('demo');return}
+  setNote('Looking for GPS signal...');
+  let done=false;
+  const fallback=()=>{if(done)return;done=true;mode='demo';begin('demo');setNote('GPS is not available in this view, so this is a demo run. Open the app in a browser with location access for real tracking.')};
+  try{
+    if(!navigator.geolocation){fallback();return}
+    navigator.geolocation.getCurrentPosition(
+      p=>{if(done)return;done=true;begin('gps',p)},
+      ()=>fallback(),
+      {enableHighAccuracy:true,timeout:7000}
+    );
+    setTimeout(fallback,8000);
+  }catch(e){fallback()}
+}
+function begin(m,p){
+  rec={mode:m,state:'run',elapsed:0,dist:0,pts:[[0,0]],splits:[],kmDone:0,kmAt:0,recent:[[0,0]],last:performance.now(),x:0,y:0,h:Math.random()*6.28,origin:null,skipNext:false,watch:null,timer:null};
+  if(m==='gps'&&p){
+    rec.origin={la:p.coords.latitude,lo:p.coords.longitude};
+    try{rec.watch=navigator.geolocation.watchPosition(onFix,()=>{},{enableHighAccuracy:true,maximumAge:1000})}catch(e){}
+    setNote('Tracking with GPS');
+  }
+  rec.timer=setInterval(tick,250);
+  lock();syncMode();renderControls();$('#mapEmpty').hidden=true;render();
+}
+function onFix(p){
+  if(!rec||rec.mode!=='gps'||rec.state!=='run')return;
+  const c=p.coords;if(c.accuracy>40)return;
+  const x=(c.longitude-rec.origin.lo)*111320*Math.cos(rec.origin.la*Math.PI/180);
+  const y=(c.latitude-rec.origin.la)*110574;
+  const last=rec.pts[rec.pts.length-1];
+  const d=Math.hypot(x-last[0],y-last[1]);
+  if(rec.skipNext){rec.pts.push([x,y]);rec.skipNext=false;return}
+  if(d<4)return;
+  rec.dist+=d;rec.pts.push([x,y]);
+}
+function tick(){
+  if(!rec)return;
+  const now=performance.now(),real=(now-rec.last)/1000;rec.last=now;
+  if(rec.state!=='run')return;
+  const f=rec.mode==='demo'?DEMO:1,dt=real*f;
+  rec.elapsed+=dt;
+  if(rec.mode==='demo'){
+    const sp=3.0+.5*Math.sin(rec.elapsed/45),d=sp*dt;
+    rec.h+=.03+(Math.random()-.5)*.15;
+    rec.x+=Math.cos(rec.h)*d;rec.y+=Math.sin(rec.h)*d;
+    rec.dist+=d;rec.pts.push([rec.x,rec.y]);
+  }
+  rec.recent.push([rec.elapsed,rec.dist]);
+  while(rec.recent.length>2&&rec.elapsed-rec.recent[0][0]>30)rec.recent.shift();
+  while(Math.floor(rec.dist/1000)>rec.kmDone){
+    rec.kmDone++;
+    const split=rec.elapsed-rec.kmAt;rec.kmAt=rec.elapsed;rec.splits.push(split);
+    const k=rec.kmDone;
+    say(k+(k===1?' kilometre':' kilometres')+' done. Time '+spoken(rec.elapsed)+'. Last kilometre '+spoken(split)+'.');
+  }
+  render();
+}
+function render(){
+  if(!rec)return;
+  $('#tTime').textContent=fmtTime(rec.elapsed);
+  $('#tDist').textContent=km2(rec.dist);
+  $('#tAvg').textContent=rec.dist>20?fmtPace(rec.elapsed/(rec.dist/1000)):'--:--';
+  const a=rec.recent[0],b=rec.recent[rec.recent.length-1];
+  $('#tNow').textContent=(b[1]-a[1])>5?fmtPace((b[0]-a[0])/((b[1]-a[1])/1000)):'--:--';
+  const n=rec.splits.length;
+  $('#splitLine').textContent=n?'Km '+n+': '+fmtPace(rec.splits[n-1])+' /km':'';
+  const pr=project(rec.pts,320,200,22,150);
+  if(pr){
+    $('#livePath').setAttribute('d',pr.d);
+    $('#liveStart').setAttribute('cx',pr.start[0]);$('#liveStart').setAttribute('cy',pr.start[1]);
+    $('#liveDot').setAttribute('cx',pr.end[0]);$('#liveDot').setAttribute('cy',pr.end[1]);
+  }
+}
+function stopSensors(){
+  if(!rec)return;
+  clearInterval(rec.timer);
+  try{if(rec.watch!==null)navigator.geolocation.clearWatch(rec.watch)}catch(e){}
+  unlock();
+}
+function finish(){
+  stopSensors();rec.state='done';render();renderControls();
+  setNote('Run finished. Save it or discard it.');
+  say('Run finished. '+km2(rec.dist)+' kilometres in '+spoken(rec.elapsed)+'.');
+}
+function saveRun(){
+  let pts=rec.pts;
+  if(pts.length>600){const k=Math.ceil(pts.length/600);pts=pts.filter((p,i)=>i%k===0||i===pts.length-1)}
+  runs.unshift({id:Date.now(),date:new Date().toISOString(),dist:rec.dist,dur:rec.elapsed,pts:pts.map(p=>[Math.round(p[0]),Math.round(p[1])])});
+  store('dauda.runs.v1',runs);
+  rec=null;resetView();show('history');
+}
+function resetView(){
+  $('#tTime').textContent='00:00';$('#tDist').textContent='0.00';$('#tAvg').textContent='--:--';$('#tNow').textContent='--:--';$('#splitLine').textContent='';
+  $('#livePath').setAttribute('d','');
+  ['#liveStart','#liveDot'].forEach(s=>{$(s).setAttribute('cx',-20);$(s).setAttribute('cy',-20)});
+  $('#mapEmpty').hidden=false;
+  syncMode();renderControls();
+}
+
+/* ---------- history ---------- */
+function dateLabel(iso){
+  const d=new Date(iso);
+  return d.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'})+', '+d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'});
+}
+function renderHistory(){
+  const sample=runs.length===0;
+  $('#sampleBanner').hidden=!sample;
+  const list=allRuns();
+  if(!list.length){$('#histList').innerHTML='<li class="empty">No runs yet.</li>';return}
+  $('#histList').innerHTML=list.map(r=>{
+    const pr=project(r.pts,110,72,8,200);
+    const svg='<svg viewBox="0 0 110 72" aria-hidden="true">'+(pr?'<path class="route" style="stroke-width:3" d="'+pr.d+'"/><circle class="dot-start" r="3" cx="'+pr.start[0].toFixed(1)+'" cy="'+pr.start[1].toFixed(1)+'"/>':'')+'</svg>';
+    const pace=r.dur/(r.dist/1000);
+    return '<li class="run" data-id="'+r.id+'">'+svg+'<div><div class="row"><span class="when">'+dateLabel(r.date)+'</span>'+(r.sample?'<span class="tag">Sample</span>':'')+'</div>'
+      +'<div class="km">'+km2(r.dist)+' km</div>'
+      +'<div class="meta">'+fmtTime(r.dur)+' &middot; '+fmtPace(pace)+' /km</div>'
+      +(r.sample?'':'<button class="del" data-del="'+r.id+'">Delete</button>')+'</div></li>';
+  }).join('');
+}
+$('#histList').addEventListener('click',e=>{
+  const b=e.target.closest('[data-del]');if(!b)return;
+  if(b.dataset.armed){
+    runs=runs.filter(r=>String(r.id)!==b.dataset.del);store('dauda.runs.v1',runs);renderHistory();
+  }else{
+    b.dataset.armed='1';b.textContent='Tap again to delete';
+    setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='Delete'}},3000);
+  }
+});
+
+/* ---------- stats ---------- */
+function renderStats(){
+  const list=allRuns(),sample=runs.length===0;
+  $('#sampleBanner2').hidden=!sample;
+  const now=new Date();
+  const monthKm=list.filter(r=>{const d=new Date(r.date);return d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear()}).reduce((a,r)=>a+r.dist,0)/1000;
+  const pct=Math.min(100,monthKm/goal*100);
+  $('#goalDone').textContent=monthKm.toFixed(1);$('#goalTarget').textContent=goal;
+  $('#goalFill').style.width=pct.toFixed(1)+'%';
+  $('#goalBar').setAttribute('aria-valuenow',String(Math.round(pct)));
+  $('#goalInput').value=goal;
+
+  // week chart
+  const days=[];
+  for(let i=6;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);days.push({key:d.toDateString(),lbl:'SMTWTFS'[d.getDay()],km:0})}
+  list.forEach(r=>{const k=new Date(r.date).toDateString();const f=days.find(x=>x.key===k);if(f)f.km+=r.dist/1000});
+  const mx=Math.max(5,Math.ceil(Math.max.apply(null,days.map(d=>d.km))/5)*5);
+  const base=130,top=22,H=base-top,bw=30,gap=(320-40-7*bw)/6;
+  let s='';
+  [0,.5,1].forEach(t=>{const y=base-H*t;s+='<line x1="30" x2="316" y1="'+y+'" y2="'+y+'" stroke="var(--line)" stroke-width="1"/><text x="24" y="'+(y+4)+'" text-anchor="end">'+Math.round(mx*t)+'</text>'});
+  days.forEach((d,i)=>{
+    const x=36+i*(bw+gap),h=Math.max(d.km/mx*H,d.km>0?2:0);
+    if(d.km>0)s+='<rect x="'+x.toFixed(1)+'" y="'+(base-h).toFixed(1)+'" width="'+bw+'" height="'+h.toFixed(1)+'" rx="4" fill="var(--accent)"/><text class="val" x="'+(x+bw/2).toFixed(1)+'" y="'+(base-h-5).toFixed(1)+'" text-anchor="middle">'+d.km.toFixed(1)+'</text>';
+    else s+='<rect x="'+x.toFixed(1)+'" y="'+(base-3)+'" width="'+bw+'" height="3" rx="1.5" fill="var(--line)"/>';
+    s+='<text x="'+(x+bw/2).toFixed(1)+'" y="'+(base+18)+'" text-anchor="middle">'+d.lbl+'</text>';
+  });
+  $('#weekChart').innerHTML=s;
+
+  // tiles
+  const totKm=list.reduce((a,r)=>a+r.dist,0)/1000,totT=list.reduce((a,r)=>a+r.dur,0);
+  const eligible=list.filter(r=>r.dist>=1000);
+  const best=eligible.length?Math.min.apply(null,eligible.map(r=>r.dur/(r.dist/1000))):0;
+  const longest=list.length?Math.max.apply(null,list.map(r=>r.dist)):0;
+  const keys=new Set(list.map(r=>new Date(r.date).toDateString()));
+  let streak=0;const c=new Date();
+  if(!keys.has(c.toDateString()))c.setDate(c.getDate()-1);
+  while(keys.has(c.toDateString())){streak++;c.setDate(c.getDate()-1)}
+  const tiles=[
+    [totKm.toFixed(1)+' km','Total distance'],
+    [String(list.length),'Runs'],
+    [fmtPace(best)+' /km','Best pace (1 km+)'],
+    [fmtPace(totKm?totT/totKm:0)+' /km','Average pace'],
+    [km2(longest)+' km','Longest run'],
+    [streak+(streak===1?' day':' days'),'Current streak']
+  ];
+  $('#tiles').innerHTML=tiles.map(t=>'<div class="tile"><b>'+t[0]+'</b><small>'+t[1]+'</small></div>').join('');
+}
+$('#goalInput').addEventListener('change',e=>{
+  const v=Math.round(Number(e.target.value));
+  if(v>=1&&v<=1000){goal=v;store('dauda.goal.v1',goal)}
+  renderStats();
+});
+
+/* ---------- tabs ---------- */
+function show(name){
+  ['run','history','stats'].forEach(n=>{$('#view-'+n).hidden=n!==name});
+  document.querySelectorAll('.tabs button').forEach(b=>{if(b.dataset.tab===name)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+  if(name==='history')renderHistory();
+  if(name==='stats')renderStats();
+  window.scrollTo(0,0);
+}
+document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(b.dataset.tab)});
+
+syncVoice();syncMode();renderControls();
+})();
+</script>
+
+</body>
+</html>
